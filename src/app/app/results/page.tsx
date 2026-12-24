@@ -9,6 +9,7 @@ import { DataTable, EmptyState, Page, PageBody, PageHeader, Segmented } from "@/
 import { RowsSkeleton } from "@/components/app/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, type ApiResult } from "@/lib/api";
 
 type OrderRow = ApiResult<"orders", "list">[number];
@@ -19,6 +20,55 @@ const PAYMENT: Record<OrderRow["payment"]["status"], { label: string; tone: "liv
   expired: { label: "Link expired", tone: "mute" },
   none: { label: "Pay on collection", tone: "mute" },
 };
+
+type PickupRow = NonNullable<ApiResult<"outcomes", "bookings">[number]["pickup"]>;
+
+const WHATSAPP: Record<PickupRow["whatsapp"]["status"], { label: string; tone: "live" | "warn" | "mute" }> = {
+  sent: { label: "WhatsApp sent", tone: "live" },
+  pending: { label: "WhatsApp sending", tone: "mute" },
+  failed: { label: "WhatsApp failed", tone: "warn" },
+  not_set_up: { label: "No WhatsApp", tone: "mute" },
+};
+
+/** The vehicle to collect, who's collecting it, and whether the customer was told. */
+function PickupDetails({ pickup }: { pickup: PickupRow }) {
+  const qc = useQueryClient();
+  const assign = useMutation({
+    mutationFn: (driverId: string | null) => api.service.assignDriver({ pickupId: pickup.id, driverId }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["booked-slots"] }),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const wa = WHATSAPP[pickup.whatsapp.status];
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:col-span-4">
+      <span className="min-w-0 text-xs text-muted">
+        <span className="font-medium text-fg">{pickup.vehicle}</span> · Pickup from {pickup.address}
+      </span>
+      {pickup.drivers.length ? (
+        <Select value={pickup.driverId ?? "none"} onValueChange={(v) => assign.mutate(v === "none" ? null : v)} disabled={assign.isPending}>
+          <SelectTrigger className="h-8 w-40 text-xs" aria-label="Driver">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Unassigned</SelectItem>
+            {pickup.drivers.map((d) => (
+              <SelectItem value={d.id} key={d.id}>
+                {d.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <Link href="/app/tools/service" className="text-xs font-medium hover:underline">
+          Add drivers
+        </Link>
+      )}
+      <span title={pickup.whatsapp.detail || undefined}>
+        <Badge tone={wa.tone}>{wa.label}</Badge>
+      </span>
+    </div>
+  );
+}
 
 /** What the team does next with an order. */
 const NEXT: Record<OrderRow["status"], { status: OrderRow["status"]; label: string }[]> = {
@@ -107,7 +157,8 @@ function Orders() {
 
 export default function ResultsPage() {
   const [tab, setTab] = useState<"bookings" | "orders" | "leads" | "tickets">("bookings");
-  const bookings = useQuery({ queryKey: ["booked-slots"], queryFn: () => api.outcomes.bookings() });
+  // Refreshes by itself, so a booking made on a live call shows up without a reload.
+  const bookings = useQuery({ queryKey: ["booked-slots"], queryFn: () => api.outcomes.bookings(), refetchInterval: 5000 });
   const leads = useQuery({ queryKey: ["leads"], queryFn: () => api.outcomes.leads() });
   const tickets = useQuery({ queryKey: ["tickets"], queryFn: () => api.outcomes.tickets() });
 
@@ -145,6 +196,7 @@ export default function ResultsPage() {
                     {b.agentName}
                   </span>
                   <span className="truncate text-sm text-muted">{b.bookedContact || "—"}</span>
+                  {b.pickup ? <PickupDetails pickup={b.pickup} /> : null}
                 </li>
               ))}
             </DataTable>

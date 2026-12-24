@@ -383,6 +383,13 @@ export const LANGUAGES = [
       group: "workflow",
     },
     {
+      key: "book_service_pickup",
+      name: "Service pickup",
+      description:
+        "Recognise returning customers by phone number, book a vehicle service with pickup, assign a driver, and send a WhatsApp confirmation.",
+      group: "workflow",
+    },
+    {
       key: "lookup_order",
       name: "Lookup order",
       description:
@@ -2023,6 +2030,29 @@ export const TEMPLATES = [
             "Classes 6 to 12, all subjects. Batch sizes of 15. Weekday batches 4pm, 5:30pm and 7pm; weekend batches 9am and 11am. Fees are per term of three months and vary by class — quote the published sheet, never a discount. First demo class is free. Board and competitive streams run separately.",
         },
       ],
+    },
+    {
+      key: "auto-pickup",
+      name: "Service pickup",
+      category: "Automotive",
+      tagline: "Know the customer, book the service, send a driver.",
+      description:
+        "Recognises returning customers and their vehicles, books a service with pickup, assigns a driver, and confirms on WhatsApp.",
+      voiceId: "rex",
+      language: "en",
+      job: "book",
+      greeting: "Thanks for calling. How can we help with your vehicle today?",
+      systemPrompt:
+        "You arrange vehicle services with pickup for a workshop.\nFind out what the vehicle needs, when they want it collected, and the pickup address.\nIf you have a caller record, use it and don't ask for what it already tells you.\nCall list_slots for the time they ask for and offer what is open. Once they have chosen a time and given the address, call book_service_pickup, then tell them what its result says.\nGive published prices only. Never estimate a repair you have not seen.\nA brake, steering, or smoke problem means do not drive it: say so and offer a callback from the team.\nShort, plain, no jargon.",
+      guardrails:
+        "Never estimate the cost of a job you have not been given full details for. Give published prices only, and offer a callback for anything else.\nIf the caller describes an emergency, injury, fire, or anyone at risk, stop the script, tell them to call emergency services, and transfer or take a callback number at once.",
+      tools: [
+        "list_slots",
+        "book_service_pickup",
+        "create_ticket",
+        "transfer_human",
+      ],
+      knowledge: [],
     },
     {
       key: "auto",

@@ -109,12 +109,14 @@ export default function MessagingPage() {
         <div className="grid max-w-3xl gap-6 lg:grid-cols-2">
           <ChannelCard
             title="WhatsApp Business"
-            hint="Phone number ID and a permanent access token from Meta."
+            hint="Phone number ID and a permanent access token from Meta. Booking confirmations need a template Meta has approved, with four values: name, vehicle, time, reference."
             icon={MessageCircle}
             existing={whatsapp}
             fields={[
               { key: "phoneNumberId", label: "Phone number ID", placeholder: "1234567890" },
               { key: "token", label: "Access token", placeholder: "EAA…", secret: true },
+              { key: "templateName", label: "Booking template name (for confirmations)", placeholder: "service_pickup_confirmed" },
+              { key: "templateLanguage", label: "Template language", placeholder: "en" },
             ]}
             toPlaceholder="+14155550114"
             kind="whatsapp"

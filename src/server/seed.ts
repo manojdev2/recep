@@ -169,6 +169,10 @@ export function seedDatabase(): Database {
     tickets: [],
     transfers: [],
     contacts: [],
+    vehicles: [],
+    serviceRecords: [],
+    drivers: [],
+    pickups: [],
     // The original demo workspace starts with an empty library: the setup checklist asks for real knowledge.
     knowledge: [],
     hours: [defaultHours(agent.id, "clinic")],

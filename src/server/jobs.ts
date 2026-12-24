@@ -74,7 +74,9 @@ export async function drain(limit = 10, budgetMs = 20_000) {
     await import("./job-handlers");
     while (ran < limit && Date.now() - started < budgetMs) {
       const now = Date.now();
-      const job = db().jobs.find((j) => j.status === "queued" && new Date(j.runAt).getTime() <= now);
+      // New work goes first, so a backlog of failing retries can't use up the batch and hold it back.
+      const due = db().jobs.filter((j) => j.status === "queued" && new Date(j.runAt).getTime() <= now);
+      const job = due.find((j) => j.attempts === 0) ?? due[0];
       if (!job) break;
       const handler = handlers.get(job.kind);
       job.status = "running";

@@ -1,9 +1,23 @@
 import "server-only";
 import { db } from "../db";
 import { mutation, query, RpcError } from "../rpc";
+import { driversOf } from "../service";
 import { regenerateSlots, slotLabel, upcomingSlots, workspaceZone } from "../slots";
 
 const agentName = (id: string | null) => db().agents.find((a) => a.id === id)?.name ?? "—";
+
+function pickupRow(slotId: string) {
+  const p = db().pickups.find((x) => x.slotId === slotId);
+  if (!p) return null;
+  return {
+    id: p.id,
+    vehicle: p.vehicle,
+    address: p.address,
+    driverId: p.driverId,
+    drivers: driversOf(p.agentId).map(({ id, name }) => ({ id, name })),
+    whatsapp: { status: p.whatsapp.status, detail: p.whatsapp.detail },
+  };
+}
 
 export const outcomes = {
   /** The diary for one receptionist (studio Hours tab). */
@@ -34,6 +48,9 @@ export const outcomes = {
         bookedName: s.bookedName,
         bookedContact: s.bookedContact,
         agentName: agentName(s.agentId),
+        reason: s.reason,
+        confirmation: s.confirmation,
+        pickup: pickupRow(s.id),
       }));
   }),
 

@@ -243,6 +243,62 @@ export type Contact = {
   createdAt: string;
 };
 
+/** A customer's vehicle. */
+export type Vehicle = {
+  id: string;
+  userId: string;
+  contactId: string;
+  make: string;
+  model: string;
+  year: string;
+  registration: string;
+  createdAt: string;
+};
+
+/** Work done on a vehicle. `date` is a calendar date, YYYY-MM-DD. */
+export type ServiceRecord = {
+  id: string;
+  userId: string;
+  vehicleId: string;
+  date: string;
+  work: string;
+  createdAt: string;
+};
+
+/** Someone who collects vehicles for one receptionist (a business's branch). */
+export type Driver = {
+  id: string;
+  userId: string;
+  agentId: string;
+  name: string;
+  createdAt: string;
+};
+
+/** A vehicle to collect for a booked service. The vehicle and customer are copied, so the booking survives their removal. */
+export type Pickup = {
+  id: string;
+  userId: string;
+  agentId: string;
+  slotId: string;
+  conversationId: string;
+  contactId: string | null;
+  contact: string;
+  customerName: string;
+  vehicleId: string | null;
+  vehicle: string;
+  address: string;
+  driverId: string | null;
+  whatsapp: {
+    status: "not_set_up" | "pending" | "sent" | "failed";
+    detail: string;
+    at: string;
+    /** The time this confirmation was for: a moved booking gets a new one. */
+    sentSlotId: string | null;
+  };
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type KnowledgeDoc = {
   id: string;
   userId: string;
@@ -527,6 +583,10 @@ export type Database = {
   tickets: Ticket[];
   transfers: Transfer[];
   contacts: Contact[];
+  vehicles: Vehicle[];
+  serviceRecords: ServiceRecord[];
+  drivers: Driver[];
+  pickups: Pickup[];
   knowledge: KnowledgeDoc[];
   hours: AgentHours[];
   phoneNumbers: PhoneNumber[];

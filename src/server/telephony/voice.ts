@@ -6,6 +6,7 @@ import { runTool, toolSpecs } from "../agent-tools";
 import { unseal } from "../crypto";
 import { db, nowIso, save } from "../db";
 import { searchPassages } from "../extract";
+import { greetingFor } from "../service";
 import { appUrl, getSetting } from "../settings";
 import { systemPrompt } from "../engine";
 import type { Agent, Call, Conversation, PhoneNumber } from "../types";
@@ -199,7 +200,8 @@ export function callSession(callId: string) {
   const docs = db().knowledge.filter((k) => k.agentIds.includes(agent.id));
   const passages = searchPassages(docs, `${agent.name} ${agent.tagline} hours opening prices services booking`, 6);
   const lang = LANGUAGES.find((l) => l.id === agent.language)?.label ?? "English";
-  const instructions = `${systemPrompt(agent, passages)}
+  const caller = call.direction === "inbound" ? call.fromE164 : call.toE164;
+  const instructions = `${systemPrompt(agent, passages, caller)}
 
 You are on a live phone call. Speak ${lang}. Keep each reply to one or two short sentences. ${
     call.direction === "outbound" ? "You placed this call; say who you are and why you are calling." : ""
@@ -209,7 +211,7 @@ You are on a live phone call. Speak ${lang}. Keep each reply to one or two short
     model: getSetting("REALTIME_MODEL") || "gpt-realtime",
     voice: realtimeVoiceId(agent.voiceId),
     instructions,
-    greeting: agent.greeting,
+    greeting: greetingFor(agent, caller),
     maxSeconds: Math.max(60, agent.callConfig.maxDurationSec || 900),
     tools: toolSpecs(agent.id).map((t) => ({ type: "function", name: t.function.name, description: t.function.description, parameters: t.function.parameters })),
   };

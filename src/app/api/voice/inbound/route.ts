@@ -1,3 +1,4 @@
+import { greetingFor } from "@/server/service";
 import { connectCall, sayAndHangUp } from "@/server/telephony/twiml";
 import { beginInbound, formParams, hasMinutes, lineFor, phoneCreds, signaturesRequired, twilioValid } from "@/server/telephony/voice";
 
@@ -12,5 +13,5 @@ export async function POST(req: Request) {
   if (agent.direction === "outbound") return sayAndHangUp("This line only places calls. Goodbye.");
   if (!hasMinutes(agent.userId)) return sayAndHangUp("Sorry, this line cannot take calls right now. Please try again later.");
   const call = beginInbound({ phone, agent, from: p.From ?? "", to: p.To ?? "", providerSid: p.CallSid ?? null });
-  return connectCall(agent, call, agent.greeting || `Hi, this is ${agent.name}. How can I help?`);
+  return connectCall(agent, call, greetingFor(agent, p.From) || `Hi, this is ${agent.name}. How can I help?`);
 }

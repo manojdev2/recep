@@ -6,6 +6,7 @@ import { db, nowIso, save } from "../db";
 import { emit } from "../events";
 import { enqueue } from "../jobs";
 import { RpcError } from "../rpc";
+import { greetingFor } from "../service";
 import { appUrl, flag } from "../settings";
 import type { Agent, Call, CallStatus, PhoneNumber } from "../types";
 import { assertMinutes, meter } from "../usage";
@@ -215,8 +216,9 @@ export function simulateInbound(userId: string, input: { agentId: string; phoneI
     callId: null,
     outcome: null,
   });
-  if (agent.greeting) {
-    data.messages.push({ id: newId("msg"), conversationId, role: "assistant", content: agent.greeting, created_at: now });
+  const greeting = greetingFor(agent, from);
+  if (greeting) {
+    data.messages.push({ id: newId("msg"), conversationId, role: "assistant", content: greeting, created_at: now });
   }
   const call = newCall(userId, {
     direction: "inbound",
@@ -231,7 +233,7 @@ export function simulateInbound(userId: string, input: { agentId: string; phoneI
   });
   data.conversations.find((c) => c.id === conversationId)!.callId = call.id;
   save();
-  return { from, agentId: agent.id, callId: call.id };
+  return { from, agentId: agent.id, callId: call.id, conversationId, greeting };
 }
 
 const TWILIO_STATUS: Record<string, CallStatus> = {

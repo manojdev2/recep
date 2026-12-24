@@ -7,6 +7,7 @@ import { db, nowIso, save } from "./db";
 import { emit } from "./events";
 import { searchPassages } from "./extract";
 import { attachPaymentLink, matchMenu, menuFor, money, newOrder, orderTotal } from "./orders";
+import { arrangePickup, pickupSummary, recordSentence, resolvePickup } from "./service";
 import { bookSlot, cancelBooking, openSlots, spokenTime, workspaceZone, zonedInstant } from "./slots";
 import type { Agent, Conversation, OrderItem } from "./types";
 
@@ -32,6 +33,19 @@ const SCHEMAS: Record<string, { description?: string; properties: Record<string,
       reschedule: { type: "boolean", description: "True only when the caller asked to move the booking they already made in this conversation to this time." },
     },
     required: ["slot_id", "name"],
+  },
+  book_service_pickup: {
+    properties: {
+      slot_id: { type: "string", description: "The exact id of an open time, copied from a list_slots result." },
+      address: { type: "string", description: "Where to collect the vehicle, in the caller's words." },
+      vehicle_id: { type: "string", description: "The vehicle_id from the caller record, when there is one." },
+      vehicle: { type: "string", description: "Make, model and year, only for a vehicle that is not in the caller record." },
+      name: { type: "string", description: "Caller's name, when there is no caller record." },
+      contact: { type: "string", description: "Mobile number, when the caller gives a different one or the number is unknown." },
+      reason: { type: "string", description: "What the vehicle needs." },
+      reschedule: { type: "boolean", description: "True only when the caller asked to move the pickup they already booked in this conversation." },
+    },
+    required: ["slot_id", "address"],
   },
   capture_lead: {
     properties: { name: str, contact: str, company: str, interest: { type: "string", description: "What they want." } },
@@ -237,6 +251,8 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
       if (!slots.length && wanted) slots = openSlots(agent.id, limit);
       if (!slots.length) return { slots: [], note: "No open times in the diary. Offer to take a message and a callback number." };
       const offered = slots.map((x) => ({ id: x.id, when: spokenTime(x.startsAt, zone) }));
+      // Said once, the first time times are checked on this call.
+      const sayFirst = conversation.offeredSlots ? null : recordSentence(agent, conversation.callerContact);
       conversation.offeredSlots = offered;
       save();
       // Say plainly whether the time the caller named is free; models misread the bare list.
@@ -247,7 +263,12 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
         : hit
           ? `${spokenTime(hit.startsAt, zone)} is open (id ${hit.id}). Offer it.`
           : `${spokenTime(exact.toISOString(), zone)} is not open. Offer the nearest times below.`;
-      return { timezone: zone, ...(requested ? { requested } : {}), slots: offered };
+      return {
+        timezone: zone,
+        ...(sayFirst ? { say_first: `Begin your reply with exactly this sentence, then continue: "${sayFirst}"` } : {}),
+        ...(requested ? { requested } : {}),
+        slots: offered,
+      };
     }
     case "book_appointment": {
       const id = s(args.slot_id);
@@ -322,6 +343,32 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
       setOutcome(conversation, "appointment", when, `Booked ${name} for ${when}.`);
       emit(agent.userId, "appointment.booked", { when, startsAt: slot.startsAt, name, contact, reason: slot.reason, agentName: agent.name, confirmation: slot.confirmation });
       return { booked: true, when, name, confirmation: slot.confirmation };
+    }
+    case "book_service_pickup": {
+      // Check everything first, so a missing address never leaves a time booked with no pickup.
+      const details = resolvePickup(agent, conversation, {
+        vehicleId: s(args.vehicle_id),
+        vehicle: s(args.vehicle),
+        address: s(args.address),
+        name: s(args.name),
+        contact: s(args.contact),
+      });
+      if ("error" in details) return { booked: false, error: details.error };
+      const booked = await runTool(
+        "book_appointment",
+        {
+          slot_id: args.slot_id,
+          name: details.name,
+          contact: details.contact,
+          reason: [details.vehicle, s(args.reason)].filter(Boolean).join(": "),
+          reschedule: args.reschedule,
+        },
+        ctx,
+      );
+      if (booked.booked !== true) return booked;
+      const slot = data.slots.find((x) => x.agentId === agent.id && x.conversationId === conversation.id && x.status === "booked" && x.confirmation === booked.confirmation);
+      if (!slot) return { booked: false, error: "That booking could not be found. Offer to have the team call back." };
+      return { ...booked, ...pickupSummary(arrangePickup(agent, conversation, slot, details)) };
     }
     case "capture_lead": {
       const now = nowIso();

@@ -46,3 +46,6 @@ next-env.d.ts
 /data/*.json
 /data/.credential-key
 !.env.example
+
+# payment provider keys
+rzp-key_*.csv
