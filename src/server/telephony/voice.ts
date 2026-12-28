@@ -227,7 +227,7 @@ You are on a live phone call. Speak ${lang}. Keep each reply to one or two short
   }`;
   return {
     apiKey: getSetting("OPENAI_API_KEY"),
-    model: getSetting("REALTIME_MODEL") || "gpt-realtime",
+    model: getSetting("REALTIME_MODEL") || "gpt-realtime-2.1",
     voice: realtimeVoiceId(agent.voiceId),
     instructions,
     greeting: openingFor(agent, call),
