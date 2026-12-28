@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Download, FileUp, Users } from "lucide-react";
 import { DataTable, EmptyState, Page, PageBody, PageHeader } from "@/components/app/page";
+import { VehicleEditor } from "@/components/app/vehicle-editor";
 import { TableSkeleton } from "@/components/app/skeletons";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -184,7 +185,7 @@ export default function ContactsPage() {
         )}
       </PageBody>
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
           <DialogTitle>{editing?.id ? "Edit contact" : "New contact"}</DialogTitle>
           <DialogDescription>Stored in your workspace. Campaigns can dial them.</DialogDescription>
           {editing ? (
@@ -215,6 +216,7 @@ export default function ContactsPage() {
                 <Label>Notes</Label>
                 <Textarea className="min-h-20" value={editing.notes ?? ""} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} />
               </label>
+              {editing.id ? <VehicleEditor contactId={editing.id} /> : null}
               <div className="flex justify-between gap-2">
                 {editing.id ? (
                   <Button type="button" variant="ghost" onClick={() => setRemoving(editing.id ?? null)}>

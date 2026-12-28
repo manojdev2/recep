@@ -5,6 +5,7 @@ import { chatComplete, speak, type ChatMessage, type ToolCall } from "./ai";
 import { runTool, toolSpecs } from "./agent-tools";
 import { db, nowIso, save } from "./db";
 import { searchPassages } from "./extract";
+import { callerBriefing } from "./service";
 import { spokenTime, workspaceZone } from "./slots";
 import type { Agent, Conversation, Workflow } from "./types";
 import { assertMinutes, meter } from "./usage";
@@ -63,7 +64,7 @@ function describeWorkflow(w: Workflow) {
   return `\nFollow this call flow step by step. Do not skip steps:\n${lines.join("\n")}`;
 }
 
-export function systemPrompt(agent: Agent, passages: { title: string; text: string }[]) {
+export function systemPrompt(agent: Agent, passages: { title: string; text: string }[], callerPhone?: string | null) {
   const zone = workspaceZone(agent.userId) || "UTC";
   const now = new Date().toLocaleString("en-US", { timeZone: zone, dateStyle: "full", timeStyle: "short" });
   // Models are unreliable at turning "Thursday" into a date; spell out the next two weeks (the booking horizon).
@@ -92,6 +93,7 @@ export function systemPrompt(agent: Agent, passages: { title: string; text: stri
       ? "Whenever a caller asks about or picks a day or time, call list_slots for it in that same turn before answering. Never say a time is open, taken or closed without a list_slots result from this turn."
       : "",
     agent.brain === "workflow" ? describeWorkflow(agent.workflow) : "",
+    callerBriefing(agent, callerPhone),
     passages.length
       ? `\nBusiness knowledge (answer from this):\n${passages.map((p) => `### ${p.title}\n${p.text}`).join("\n\n")}`
       : "\nThere is no business knowledge uploaded yet; do not invent prices, hours or policies.",
@@ -126,6 +128,8 @@ async function practiceTool(name: string, args: Record<string, unknown>, agent: 
       return runTool(name, args, { agent, conversation, callerText });
     case "book_appointment":
       return { booked: true, practice: true, name: args.name ?? "", when: "the time you offered", confirmation: "PRACTICE" };
+    case "book_service_pickup":
+      return { booked: true, practice: true, name: args.name ?? "", when: "the time you offered", confirmation: "PRACTICE", note: "This is a practice: no driver or WhatsApp message." };
     case "capture_lead":
       return { captured: true, practice: true, name: args.name ?? "" };
     case "create_ticket":
@@ -197,7 +201,7 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
   );
 
   const messages: ChatMessage[] = [
-    { role: "system", content: systemPrompt(agent, passages) },
+    { role: "system", content: systemPrompt(agent, passages, conversation.callerContact) },
     // Earlier tool results aren't in the history, so remind the model which ids it offered.
     ...(conversation.offeredSlots?.length
       ? [

@@ -84,6 +84,10 @@ export const contacts = {
   remove: mutation((id: string, { user }) => {
     const data = db();
     data.contacts = data.contacts.filter((c) => !(c.id === id && c.userId === user.id));
+    // Their vehicles and history go with them. Bookings keep the copy they were made with.
+    const gone = new Set(data.vehicles.filter((v) => v.contactId === id && v.userId === user.id).map((v) => v.id));
+    data.vehicles = data.vehicles.filter((v) => !gone.has(v.id));
+    data.serviceRecords = data.serviceRecords.filter((r) => !gone.has(r.vehicleId));
     save();
     return { ok: true };
   }),

@@ -12,6 +12,7 @@ import { hours } from "./hours";
 import { knowledge } from "./knowledge";
 import { orders } from "./orders";
 import { outcomes } from "./outcomes";
+import { service } from "./service";
 import { setup } from "./setup";
 import { site } from "./site";
 import { tools } from "./tools";
@@ -33,6 +34,7 @@ export const registry = {
   knowledge,
   orders,
   outcomes,
+  service,
   setup,
   site,
   tools,

@@ -4,6 +4,7 @@ import { ToolMark } from "@/components/brand-marks";
 export const PLATFORM_TOOLS = [
   { id: "forms", to: "/app/tools/forms", title: "Forms", hint: "Create and manage forms to collect data from contacts and leads." },
   { id: "appointments", to: "/app/tools/appointments", title: "Appointments", hint: "Manage bookings from your AI agents and forms." },
+  { id: "service", to: "/app/tools/service", title: "Vehicle service", hint: "Drivers for each branch, and your customers' vehicles and service history." },
   { id: "webhooks", to: "/app/tools/webhooks", title: "Webhooks", hint: "Send live events to your own endpoints." },
   { id: "widget", to: "/app/tools/widget", title: "Website widget", hint: "Embed an AI talk widget on your site." },
   { id: "crm", to: "/app/tools/crm", title: "Quick CRM", hint: "Leads on a board, with filters." },

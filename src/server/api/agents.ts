@@ -135,6 +135,8 @@ export const agents = {
     data.conversations = data.conversations.filter((c) => c.agentId !== agent.id);
     data.messages = data.messages.filter((m) => !convIds.has(m.conversationId));
     data.slots = data.slots.filter((s) => s.agentId !== agent.id);
+    data.drivers = data.drivers.filter((d) => d.agentId !== agent.id);
+    data.pickups = data.pickups.filter((p) => p.agentId !== agent.id);
     data.hours = data.hours.filter((h) => h.agentId !== agent.id);
     data.agentConnections = data.agentConnections.filter((l) => l.agentId !== agent.id);
     for (const k of data.knowledge) k.agentIds = k.agentIds.filter((a) => a !== agent.id);

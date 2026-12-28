@@ -4,6 +4,7 @@ import { newId } from "@/lib/utils";
 import { recordProviderEvent } from "../ai";
 import { db, nowIso, save } from "../db";
 import { emit, WEBHOOK_EVENTS } from "../events";
+import { sendWhatsApp } from "../messaging";
 import { allow, clientIp } from "../rate-limit";
 import { mutation, publicMutation, publicQuery, query, RpcError } from "../rpc";
 import { numberSetting } from "../settings";
@@ -22,21 +23,6 @@ function cleanFields(fields: FormField[]) {
     required: !!f.required,
     options: String(f.options ?? "").slice(0, 1000),
   }));
-}
-
-async function sendWhatsApp(cfg: Record<string, string>, to: string, body: string) {
-  const started = Date.now();
-  const res = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(cfg.phoneNumberId)}/messages`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", to: to.replace(/[^\d]/g, ""), type: "text", text: { body } }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  recordProviderEvent("whatsapp", "send", res.ok, Date.now() - started, res.ok ? null : String(res.status));
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new RpcError(err.error?.message ?? `WhatsApp answered ${res.status}.`);
-  }
 }
 
 async function sendGmail(cfg: Record<string, string>, to: string, body: string) {

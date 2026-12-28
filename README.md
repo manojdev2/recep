@@ -31,6 +31,15 @@ Without any keys, receptionists answer from an offline preview. Add `XAI_API_KEY
 | `npm run test:api`                      | End-to-end check of every save path against a running app (`BASE=http://localhost:3000`) |
 | `npm run test:booking`                  | Booking, double-booking, moves and races through the real model (needs an AI key on the server) |
 | `npm run test:orders`                   | Cafe ordering, menu prices, card-detail refusal and restaurant tables through the real model |
+| `npm run test:service`                  | Returning-customer service pickup, through the real model. Needs a throwaway store: see the top of the script |
+
+### Vehicle service pickups
+
+Turn on a receptionist's **Service pickup** tool, or start from the Service pickup template. Add vehicles and service history on a contact, or import them at Apps → Vehicle service, where drivers are added too. Each branch is one receptionist with its own number, hours and drivers.
+
+On a call, the caller's number is matched to a contact in that workspace. The model gets the vehicles and last service, never the address, email or notes, because caller ID can be spoofed. Bookings appear under Bookings & follow-ups with the vehicle, driver and WhatsApp status.
+
+WhatsApp confirmations need the Business channel at Apps → WhatsApp & email. Meta only delivers free text within 24 hours of the customer messaging you, so set an approved template with four body values: name, vehicle, time, reference.
 
 ### Demo mode
 
@@ -54,7 +63,7 @@ src/server/api/*           Server functions, grouped (agents, calling, contacts,
 src/server/                Store, auth, settings, AI engine, tools, jobs, telephony
 src/components/            UI (app shell, studio, orb, landing, …)
 public/docs/               The operator and user guide, served at /docs
-scripts/                   admin:grant and the test:api / test:booking / test:orders end-to-end checks
+scripts/                   admin:grant and the test:api / test:booking / test:orders / test:service end-to-end checks
 ```
 
 Full documentation — including deployment, carrier setup, and every setting — is at `/docs` once the app is running.

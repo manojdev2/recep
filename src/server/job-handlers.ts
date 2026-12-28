@@ -36,6 +36,11 @@ registerJob("webhook.deliver", async (p) => {
   if (!status.startsWith("2")) throw new Error(`Endpoint answered ${status}`);
 });
 
+registerJob("whatsapp.confirm", async (p) => {
+  const { deliverConfirmation } = await import("./service");
+  await deliverConfirmation(String(p.pickupId));
+});
+
 function sheetRow(event: string, data: Record<string, unknown>, at: string) {
   const s = (v: unknown) => (v == null ? "" : String(v));
   switch (event) {
