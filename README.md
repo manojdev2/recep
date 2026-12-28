@@ -32,6 +32,7 @@ Without any keys, receptionists answer from an offline preview. Add `XAI_API_KEY
 | `npm run test:booking`                  | Booking, double-booking, moves and races through the real model (needs an AI key on the server) |
 | `npm run test:orders`                   | Cafe ordering, menu prices, card-detail refusal and restaurant tables through the real model |
 | `npm run test:service`                  | Returning-customer service pickup, through the real model. Needs a throwaway store: see the top of the script |
+| `npm run test:calls`                    | Live-call relay: opening line, tool replies and hanging up. Starts its own server; needs no keys |
 
 ### Vehicle service pickups
 

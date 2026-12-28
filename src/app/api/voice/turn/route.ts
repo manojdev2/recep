@@ -1,8 +1,7 @@
 import { db } from "@/server/db";
 import { runTurn } from "@/server/engine";
-import { greetingFor } from "@/server/service";
 import { gather, say, sayAndHangUp } from "@/server/telephony/twiml";
-import { formParams, phoneCreds, signaturesRequired, twilioValid, xml } from "@/server/telephony/voice";
+import { formParams, openingFor, phoneCreds, signaturesRequired, twilioValid, xml } from "@/server/telephony/voice";
 
 /** Twilio fallback: one spoken turn — speech in, reply out, listen again. */
 export async function POST(req: Request) {
@@ -24,7 +23,7 @@ export async function POST(req: Request) {
     .filter((m) => m.conversationId === call.conversationId)
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
-  const greeting = greetingFor(agent, call.direction === "inbound" ? call.fromE164 : call.toE164);
+  const greeting = openingFor(agent, call);
   if (!history.length && greeting) history.push({ role: "assistant", content: greeting });
 
   const out = await runTurn({

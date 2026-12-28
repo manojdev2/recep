@@ -186,6 +186,25 @@ export function relayAuthorized(req: Request) {
   return Boolean(s) && req.headers.get("x-relay-secret") === s;
 }
 
+/** The first thing said on a call: the outbound first line when we placed it, otherwise the greeting. */
+export function openingFor(agent: Agent, call: Pick<Call, "direction" | "fromE164" | "toE164">) {
+  if (call.direction === "outbound") return agent.callConfig.outboundFirstMessage.trim() || agent.greeting || `Hi, this is ${agent.name}.`;
+  return greetingFor(agent, call.fromE164);
+}
+
+/** Live calls only: a chat has nothing to hang up. */
+const END_CALL = {
+  type: "function",
+  name: "end_call",
+  description:
+    "Hang up. Say a short goodbye first, in the same turn. Use it once the conversation is over: they said goodbye, nothing is left to do, they are not interested, it is a wrong number, or they asked not to be called.",
+  parameters: {
+    type: "object",
+    properties: { reason: { type: "string", enum: ["finished", "not interested", "call back later", "wrong number", "do not call"] } },
+    required: ["reason"],
+  },
+};
+
 /** Everything the relay needs to open an OpenAI Realtime session for this call. */
 export function relaySession(callId: string, token: string) {
   if (!relaySecret() || token !== callToken(callId)) return null;
@@ -203,17 +222,20 @@ export function callSession(callId: string) {
   const caller = call.direction === "inbound" ? call.fromE164 : call.toE164;
   const instructions = `${systemPrompt(agent, passages, caller)}
 
-You are on a live phone call. Speak ${lang}. Keep each reply to one or two short sentences. ${
-    call.direction === "outbound" ? "You placed this call; say who you are and why you are calling." : ""
+You are on a live phone call. Speak ${lang}. Keep each reply to one or two short sentences. When the conversation is over, say goodbye and call end_call; never hang up while they still want something. ${
+    call.direction === "outbound" ? "You placed this call; say who you are and why you are calling. If they are not interested, thank them and end the call; don't keep pitching." : ""
   }`;
   return {
     apiKey: getSetting("OPENAI_API_KEY"),
     model: getSetting("REALTIME_MODEL") || "gpt-realtime",
     voice: realtimeVoiceId(agent.voiceId),
     instructions,
-    greeting: greetingFor(agent, caller),
+    greeting: openingFor(agent, call),
     maxSeconds: Math.max(60, agent.callConfig.maxDurationSec || 900),
-    tools: toolSpecs(agent.id).map((t) => ({ type: "function", name: t.function.name, description: t.function.description, parameters: t.function.parameters })),
+    tools: [
+      ...toolSpecs(agent.id).map((t) => ({ type: "function", name: t.function.name, description: t.function.description, parameters: t.function.parameters })),
+      END_CALL,
+    ],
   };
 }
 
@@ -223,6 +245,11 @@ export async function relayTool(callId: string, name: string, args: Record<strin
   const agent = call && db().agents.find((a) => a.id === call.agentId);
   const conversation = call && db().conversations.find((c) => c.id === call.conversationId);
   if (!agent || !conversation) return { error: "This call is no longer active." };
+  if (name === "end_call") {
+    if (typeof args.reason === "string" && args.reason) call.disposition = args.reason.slice(0, 40);
+    save();
+    return { ended: true, hangup: true };
+  }
   try {
     return await runTool(name, args, { agent, conversation, recentCallerText: said?.slice(-3) });
   } catch (e) {
