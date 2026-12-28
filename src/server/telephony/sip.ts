@@ -86,6 +86,7 @@ function follow(openaiCallId: string, callId: string, greeting: string, maxSecon
   let done = false;
   let spoke = false;
   let ending = false;
+  let transferTo = "";
   let hangup: NodeJS.Timeout | undefined;
   const finish = () => {
     if (done) return;
@@ -97,8 +98,24 @@ function follow(openaiCallId: string, callId: string, greeting: string, maxSecon
     } catch {}
     relayFinish(callId, transcript, (Date.now() - started) / 1000);
   };
-  const hangUp = () => void openai(`${openaiCallId}/hangup`, {}).finally(finish);
-  const limit = setTimeout(hangUp, maxSeconds * 1000);
+  const hangUp = async () => {
+    clearTimeout(hangup);
+    if (done) return;
+    const to = transferTo;
+    transferTo = "";
+    if (to && !(await openai(`${openaiCallId}/refer`, { target_uri: `tel:${to}` }).catch(() => false))) {
+      // The trunk refused the transfer: stay on the line and take a message instead.
+      ending = false;
+      send({ type: "response.create", response: { instructions: "Say you could not put them through, and offer to take a message and a callback number." } });
+      return;
+    }
+    if (!to) await openai(`${openaiCallId}/hangup`, {}).catch(() => false);
+    finish();
+  };
+  const limit = setTimeout(() => {
+    transferTo = "";
+    void hangUp();
+  }, maxSeconds * 1000);
   const send = (m: unknown) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
 
   ws.on("open", () => {
@@ -120,9 +137,11 @@ function follow(openaiCallId: string, callId: string, greeting: string, maxSecon
     else if (ev.type === "response.output_audio_transcript.delta") spoke = true;
     else if (ev.type === "input_audio_buffer.speech_started") {
       // They spoke over the goodbye: carry on.
-      ending = false;
-      clearTimeout(hangup);
-    } else if (ev.type === "output_audio_buffer.stopped" && ending) hangUp();
+      if (!transferTo) {
+        ending = false;
+        clearTimeout(hangup);
+      }
+    } else if (ev.type === "output_audio_buffer.stopped" && ending) void hangUp();
     else if (ev.type === "conversation.item.input_audio_transcription.completed" && ev.transcript) transcript.push({ role: "user", content: ev.transcript });
     else if (ev.type === "response.output_audio_transcript.done" && ev.transcript) transcript.push({ role: "assistant", content: ev.transcript });
     else if (ev.type === "response.function_call_arguments.done" && ev.name) {
@@ -135,9 +154,10 @@ function follow(openaiCallId: string, callId: string, greeting: string, maxSecon
       send({ type: "conversation.item.create", item: { type: "function_call_output", call_id: ev.call_id, output: JSON.stringify(output) } });
       if (output.hangup) {
         ending = true;
-        if (!spoke) send({ type: "response.create", response: { instructions: "Say a short, polite goodbye. Do not ask anything.", tool_choice: "none" } });
+        transferTo = output.transferred ? String(output.to) : "";
+        if (!spoke) send({ type: "response.create", response: { instructions: transferTo ? "Say briefly that you are putting them through to a teammate now." : "Say a short, polite goodbye. Do not ask anything.", tool_choice: "none" } });
         // In case the end of the goodbye is never reported.
-        hangup = setTimeout(hangUp, 8000);
+        hangup = setTimeout(() => void hangUp(), 8000);
       } else send({ type: "response.create" });
     }
   });

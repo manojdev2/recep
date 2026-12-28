@@ -4,7 +4,7 @@ import { parseContactText } from "../contact-parse";
 import { db, nowIso, save } from "../db";
 import { RpcError } from "../rpc";
 import type { Campaign, CampaignContact } from "../types";
-import { placeCall } from "./calls";
+import { insideWindow, placeCall } from "./calls";
 
 export function campaignStats(c: Campaign) {
   const data = db();
@@ -84,20 +84,6 @@ export function addToCampaign(userId: string, campaign: Campaign, text: string, 
   return { added };
 }
 
-function minutesOf(hhmm: string) {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
-  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
-}
-
-function insideWindow(c: Campaign) {
-  const start = minutesOf(c.windowStart);
-  const end = minutesOf(c.windowEnd);
-  if (start == null || end == null) return true;
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: c.timeZone || "UTC", hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date());
-  const now = Number(parts.find((p) => p.type === "hour")?.value) * 60 + Number(parts.find((p) => p.type === "minute")?.value);
-  return start <= end ? now >= start && now < end : now >= start || now < end;
-}
-
 /** Dial the next people on the list, inside the calling window. */
 export async function dialNext(campaignId: string, limit = 6) {
   const data = db();
@@ -113,7 +99,7 @@ export async function dialNext(campaignId: string, limit = 6) {
         (!t.nextAttemptAt || new Date(t.nextAttemptAt).getTime() <= now),
     );
   };
-  if (!insideWindow(c)) return { dialed: 0, remaining: due().length, reason: "outside window" };
+  if (!insideWindow(c.windowStart, c.windowEnd, c.timeZone)) return { dialed: 0, remaining: due().length, reason: "outside window" };
   const ringing = data.campaignContacts.filter((t) => t.campaignId === c.id && t.status === "ringing").length;
   const room = Math.max(0, Math.min(limit, c.concurrency - ringing));
   let dialed = 0;

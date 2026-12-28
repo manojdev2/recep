@@ -48,6 +48,7 @@ function relay(carrier, url) {
   let spoke = false; // the current (or latest) response had audio
   let nextResponse = null; // asked for while another response was still running
   let ending = false; // the model called end_call
+  let transferring = false; // …because a teammate is taking over
   let askedGoodbye = false;
   let hangup = null;
   let hangupLimit = null;
@@ -86,7 +87,10 @@ function relay(carrier, url) {
     if (!ending || responding || hangup) return;
     if (!spoke && !askedGoodbye) {
       askedGoodbye = true;
-      askModel({ instructions: "Say a short, polite goodbye. Do not ask anything.", tool_choice: "none" });
+      askModel({
+        instructions: transferring ? "Say briefly that you are putting them through to a teammate now." : "Say a short, polite goodbye. Do not ask anything.",
+        tool_choice: "none",
+      });
       return;
     }
     hangup = setTimeout(() => finish(), Math.max(0, playingUntil - Date.now()) + 700);
@@ -186,7 +190,7 @@ function relay(carrier, url) {
           clearCarrier();
           playingUntil = 0;
           nextResponse = null; // the model answers what they say next, tool results included
-          keepTalking();
+          if (!transferring) keepTalking(); // "OK, thanks" doesn't call off a transfer
           toModel({ type: "response.cancel" });
           break;
         case "conversation.item.input_audio_transcription.completed":
@@ -205,6 +209,7 @@ function relay(carrier, url) {
           toModel({ type: "conversation.item.create", item: { type: "function_call_output", call_id: ev.call_id, output: JSON.stringify(output) } });
           if (output?.hangup) {
             ending = true;
+            transferring = Boolean(output.transferred);
             hangupLimit = setTimeout(() => finish(), 20_000);
             hangUpWhenHeard();
           } else askModel();

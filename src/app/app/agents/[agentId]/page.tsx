@@ -902,9 +902,6 @@ export default function StudioPage() {
                   <Field label="After-hours message">
                     <Textarea className="min-h-20" value={agent.callConfig.afterHoursMessage} onChange={(e) => setCall({ afterHoursMessage: e.target.value })} />
                   </Field>
-                  <Field label="Transfer number">
-                    <Input placeholder="+1…" value={agent.callConfig.transferNumber} onChange={(e) => setCall({ transferNumber: e.target.value })} />
-                  </Field>
                   <label className="flex items-center justify-between rounded-xl bg-raised px-4 py-3">
                     <span className="text-sm">Record the call</span>
                     <Switch checked={agent.callConfig.record} onCheckedChange={(v) => setCall({ record: v })} />
@@ -932,6 +929,7 @@ export default function StudioPage() {
                       <Input value={agent.callConfig.callingWindowEnd} onChange={(e) => setCall({ callingWindowEnd: e.target.value })} />
                     </Field>
                   </div>
+                  <p className="text-xs text-muted">Calls outside these hours are refused. Times are in your workspace&apos;s time zone.</p>
                   <Field label="Max attempts">
                     <Input
                       type="number"
@@ -958,6 +956,13 @@ export default function StudioPage() {
                   </label>
                 </div>
               )}
+              <div className="grid gap-3 rounded-xl px-4 py-4 shadow-[var(--shadow-border)]">
+                <p className="text-sm font-medium">Hand over to a person</p>
+                <p className="text-sm text-muted">Who to ring when a caller needs a teammate. Turn on the Transfer to human tool, and include the country code.</p>
+                  <Field label="Transfer number">
+                    <Input placeholder="+1…" value={agent.callConfig.transferNumber} onChange={(e) => setCall({ transferNumber: e.target.value })} />
+                  </Field>
+              </div>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="secondary" onClick={() => setCallMode("in")}>
                   Ring in

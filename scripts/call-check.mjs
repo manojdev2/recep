@@ -14,6 +14,7 @@ import { WebSocket, WebSocketServer } from "ws";
 const PORT = Number(process.env.PORT || 3110);
 const MODEL_PORT = PORT + 1000;
 const B = `http://127.0.0.1:${PORT}`;
+const PUBLIC = "https://calls.example.com"; // live calls need a public address; nothing is sent there
 const SECRET = "call-check";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "azentoo-calls-"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -58,7 +59,7 @@ wss.on("connection", (ws) => {
 let server;
 async function start() {
   server = spawn(process.execPath, ["server.mjs", ...(process.env.PROD ? ["--prod"] : [])], {
-    env: { ...process.env, DATABASE_URL: "", DATA_DIR: dir, DEMO_MODE: "false", PORT: String(PORT), HOST: "127.0.0.1", APP_URL: B, VOICE_RELAY_SECRET: SECRET, OPENAI_API_KEY: "sk-stand-in", XAI_API_KEY: "", REALTIME_WS_BASE: `ws://127.0.0.1:${MODEL_PORT}` },
+    env: { ...process.env, DATABASE_URL: "", DATA_DIR: dir, DEMO_MODE: "false", PORT: String(PORT), HOST: "127.0.0.1", APP_URL: PUBLIC, VOICE_SKIP_SIGNATURES: "true", VOICE_RELAY_SECRET: SECRET, OPENAI_API_KEY: "sk-stand-in", XAI_API_KEY: "", REALTIME_WS_BASE: `ws://127.0.0.1:${MODEL_PORT}` },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let log = "";
@@ -103,7 +104,7 @@ try {
   await post("/api/auth/sign-up", { name: "Caller", email: "calls@example.com", password: "password123" });
   const agentId = (await post("/api/fn/agents/create", { templateKey: "present" })).result?.id;
   const ids = [];
-  for (let i = 0; i < 6; i++) ids.push((await post("/api/fn/calling/ringIn", { agentId, from: `+1415555010${i}` })).result?.callId);
+  for (let i = 0; i < 9; i++) ids.push((await post("/api/fn/calling/ringIn", { agentId, from: `+1415555010${i}` })).result?.callId);
   ok("setup: receptionist and calls", agentId && ids.every(Boolean), { agentId, ids });
   await sleep(600);
   await stop();
@@ -114,17 +115,25 @@ try {
   const agent = d.agents.find((a) => a.id === agentId);
   agent.greeting = "Thanks for calling.";
   agent.callConfig.outboundFirstMessage = FIRST;
+  agent.callConfig.transferNumber = "+1 (415) 555-0199";
+  d.agentTools.push({ id: "tool_transfer", agentId, toolKey: "transfer_human", enabled: true, config: {}, createdAt: new Date().toISOString() });
+  const phoneId = "num_check"; // no credentials, so a call that passes every check stops before Twilio
+  d.phoneNumbers.push({ id: phoneId, userId: agent.userId, e164: "+14155550100", label: "", provider: "twilio", smsEnabled: false, agentId, sipUri: null, status: "active", secret: null, providerSid: null, createdAt: new Date().toISOString() });
   for (const call of d.calls) {
     if (!ids.includes(call.id)) continue;
     call.live = true;
     call.disposition = "";
     call.direction = call.id === ids[0] ? "inbound" : "outbound";
+    call.phoneId = phoneId;
+    if (call.direction === "outbound") [call.fromE164, call.toE164] = ["+14155550100", call.fromE164];
   }
   fs.writeFileSync(path.join(dir, "db.json"), JSON.stringify(d));
   await start();
 
   const calls = [];
   for (const id of ids) calls.push(await dial(id)); // one at a time, so each is matched to its model session
+  const form = async (p, body = {}) => (await fetch(B + p, { method: "POST", body: new URLSearchParams(body) })).text();
+  const after = (id, query = "", body) => form(`/api/voice/after?call=${id}${query}`, body);
   const said = (c) => creates(c)[0]?.response?.instructions ?? "";
   ok("inbound: opens with the greeting", said(calls[0]).includes("Thanks for calling."), said(calls[0]));
   ok("outbound: opens with the outbound first line", said(calls[1]).includes(FIRST), said(calls[1]));
@@ -183,12 +192,65 @@ try {
       ok("an ordinary call stays open", !c.closed);
       c.ws.close();
     })(),
+    (async () => {
+      const c = calls[6];
+      c.model.begin();
+      c.model.audio(1500);
+      c.model.tool("transfer_human", { brief: "Wants a quote", destination: "+19005550123" });
+      c.model.end();
+      await sleep(400);
+      c.model.send({ type: "input_audio_buffer.speech_started" }); // "OK, thanks"
+      for (let i = 0; i < 60 && !c.closed; i++) await sleep(100);
+      ok("transfer: the receptionist leaves the line", c.closed);
+      const xml = await after(c.id);
+      ok("transfer: rings the owner's number, from your line", /<Dial [^>]*callerId="\+14155550100"[^>]*>\+14155550199<\/Dial>/.test(xml), xml);
+      ok("transfer: rings once", !(await after(c.id)).includes("<Dial"));
+      ok("transfer: answered, so hang up afterwards", !/<Say|<Play/.test(await after(c.id, "&dialed=1", { DialCallStatus: "completed" })));
+      ok("transfer: nobody picked up, so say so", /<Say|<Play/.test(await after(c.id, "&dialed=1", { DialCallStatus: "no-answer" })));
+    })(),
+    (async () => {
+      const c = calls[7];
+      c.model.begin();
+      c.model.audio(100);
+      c.model.tool("end_call", { reason: "do not call" });
+      c.model.end();
+      for (let i = 0; i < 60 && !c.closed; i++) await sleep(100);
+      const xml = await after(c.id);
+      ok("an ended call is hung up, not transferred", c.closed && xml.includes("<Hangup/>") && !xml.includes("<Dial"), xml);
+    })(),
   ]);
   calls[0].ws.close();
+  const answered = await form(`/api/voice/answer?call=${ids[8]}`);
+  ok("the carrier is told where to go after the stream", /<\/Connect><Redirect[^>]*>https:\/\/calls\.example\.com\/api\/voice\/after\?call=/.test(answered), answered);
+
+  // ---------- who may be called, and when ----------
+  const place = async (to) => (await post("/api/fn/calling/place", { agentId, to })).error ?? "";
+  const hours = (from, to) => post("/api/fn/agents/update", { id: agentId, callConfig: { ...agent.callConfig, callingWindowStart: from, callingWindowEnd: to } });
+  const PASSED = /credentials for this number are missing/;
+  await post("/api/fn/hours/setTimeZone", { timeZone: "UTC" });
+  const h = new Date().getUTCHours();
+  const hh = (n) => `${String((h + n) % 24).padStart(2, "0")}:00`;
+  await hours(hh(2), hh(3));
+  let e = await place("+14155550170");
+  ok("hours: a call outside them is refused", /calling hours/.test(e), e);
+  await hours("00:00", "24:00");
+  e = await place("+14155550170");
+  ok("hours: a call inside them goes ahead", PASSED.test(e), e);
+  e = await place("+14155550107");
+  ok("do not call: asking on a call blocks the number", /do not call/.test(e), e);
+  const saved = await post("/api/fn/contacts/save", { name: "Asha", e164: "+14155550171", dnc: true });
+  e = await place("+14155550171");
+  ok("do not call: a contact marked in the app is refused", /do not call/.test(e), e);
+  await post("/api/fn/contacts/save", { id: saved.result?.id, name: "Asha", e164: "+14155550171" });
+  e = await place("+14155550171");
+  ok("do not call: editing other details keeps the mark", /do not call/.test(e), e);
+  await post("/api/fn/contacts/save", { id: saved.result?.id, name: "Asha", e164: "+14155550171", dnc: false });
+  e = await place("+14155550171");
+  ok("do not call: clearing the mark allows the call", PASSED.test(e), e);
   await sleep(800);
-  const after = readDb();
-  ok("the reason is saved on the call", after.calls.find((c) => c.id === ids[1])?.disposition === "not interested", after.calls.find((c) => c.id === ids[1]));
-  ok("the lead is saved", after.leads.some((l) => l.name === "Ravi"));
+  const stored = readDb();
+  ok("the reason is saved on the call", stored.calls.find((c) => c.id === ids[1])?.disposition === "not interested", stored.calls.find((c) => c.id === ids[1]));
+  ok("the lead is saved", stored.leads.some((l) => l.name === "Ravi"));
 } catch (e) {
   ok("ran to the end", false, e.message);
 } finally {

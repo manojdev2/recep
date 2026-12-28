@@ -60,6 +60,40 @@ export function normalizeE164(raw: string) {
   return d.startsWith("+") ? d : `+${d}`;
 }
 
+const minutesOf = (hhmm: string) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+
+/** Is it inside these hours in this time zone? A window that ends before it starts runs overnight. */
+export function insideWindow(from: string, to: string, timeZone: string) {
+  const start = minutesOf(from);
+  const end = minutesOf(to);
+  if (start == null || end == null) return true;
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: timeZone || "UTC", hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date());
+  const now = Number(parts.find((p) => p.type === "hour")?.value) * 60 + Number(parts.find((p) => p.type === "minute")?.value);
+  return start <= end ? now >= start && now < end : now >= start || now < end;
+}
+
+const digits = (phone: string) => phone.replace(/\D/g, "");
+
+export function isDoNotCall(userId: string, e164: string) {
+  return db().contacts.some((c) => c.userId === userId && c.dnc && digits(c.e164) === digits(e164));
+}
+
+/** Someone asked not to be called: remember it, even if they weren't in the contact book. */
+export function markDoNotCall(userId: string, raw: string) {
+  const e164 = normalizeE164(raw);
+  if (!/^\+\d{7,15}$/.test(e164)) return;
+  const data = db();
+  const known = data.contacts.filter((c) => c.userId === userId && digits(c.e164) === digits(e164));
+  for (const c of known) c.dnc = true;
+  if (!known.length) {
+    data.contacts.push({ id: newId("ctc"), userId, name: "", e164, email: "", company: "", notes: "Asked not to be called.", tags: "", dnc: true, isSample: false, createdAt: nowIso() });
+  }
+  save();
+}
+
 function newCall(userId: string, fields: Partial<Call> & Pick<Call, "direction" | "fromE164" | "toE164">): Call {
   const call: Call = {
     id: newId("call"),
@@ -166,6 +200,16 @@ export async function placeCall(
   if (refusal) throw new RpcError(refusal);
   const to = normalizeE164(input.to);
   if (!/^\+\d{7,15}$/.test(to)) throw new RpcError("Dial a full number with its country code, like +14155550199.");
+  // A campaign keeps its own hours, and can be told to include people marked do not call.
+  const campaign = input.campaignId ? data.campaigns.find((c) => c.id === input.campaignId) : undefined;
+  if ((!campaign || campaign.skipDnc) && isDoNotCall(userId, to)) throw new RpcError(`${to} is marked do not call in your contacts.`);
+  if (!campaign) {
+    const { callingWindowStart: from, callingWindowEnd: until, callingTimezone } = agent.callConfig;
+    const zone = data.users.find((u) => u.id === userId)?.timeZone || callingTimezone || "UTC";
+    if (!insideWindow(from, until, zone)) {
+      throw new RpcError(`It is outside ${agent.name}'s calling hours (${from} to ${until}, ${zone}). Change them on Phone setup to call now.`);
+    }
+  }
   assertMinutes(userId);
   const call = newCall(userId, {
     direction: "outbound",

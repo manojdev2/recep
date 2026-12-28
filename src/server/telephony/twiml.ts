@@ -42,13 +42,24 @@ export async function gather(agent: Agent, call: Call, prompt: string) {
   }</Gather><Redirect method="POST">${action}&amp;silent=1</Redirect>`;
 }
 
+/** Where the carrier goes once the receptionist leaves the line: on to a teammate, or hang up. */
+export const afterUrl = (call: Call, query = "") => `${appUrl()}/api/voice/after?call=${call.id}${query}`;
+
+/** Ring the teammate. The carrier reports back to the same route, in case nobody picks up. */
+export function dialTeammate(call: Call, to: string, provider: "twilio" | "plivo") {
+  const action = `action="${xmlEscape(afterUrl(call, "&dialed=1"))}" method="POST" timeout="25"`;
+  // Carriers only show a number you own; Twilio also allows the inbound caller's, and does so by default.
+  if (provider === "plivo") return `<Dial ${action} callerId="${xmlEscape(call.toE164)}"><Number>${xmlEscape(to)}</Number></Dial>`;
+  return `<Dial ${action}${call.direction === "outbound" ? ` callerId="${xmlEscape(call.fromE164)}"` : ""}>${xmlEscape(to)}</Dial>`;
+}
+
 /** Connect the call: the realtime relay when it runs, otherwise the turn-based fallback. */
 export async function connectCall(agent: Agent, call: Call, opening: string) {
   if (relayAvailable()) {
     // Twilio drops query strings on stream URLs, so the binding travels as <Parameter>s.
     const base = streamUrl(call, "twilio").split("?")[0];
     return xml(
-      `<Connect><Stream url="${xmlEscape(base)}"><Parameter name="call" value="${call.id}"/><Parameter name="token" value="${callToken(call.id)}"/><Parameter name="provider" value="twilio"/></Stream></Connect>`,
+      `<Connect><Stream url="${xmlEscape(base)}"><Parameter name="call" value="${call.id}"/><Parameter name="token" value="${callToken(call.id)}"/><Parameter name="provider" value="twilio"/></Stream></Connect><Redirect method="POST">${xmlEscape(afterUrl(call))}</Redirect>`,
     );
   }
   return xml(await gather(agent, call, opening));

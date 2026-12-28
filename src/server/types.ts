@@ -363,6 +363,8 @@ export type Call = {
   conversationId: string | null;
   startedAt: string;
   endedAt: string | null;
+  /** The teammate to dial once the receptionist leaves the line. */
+  transferTo?: string | null;
 };
 
 export type Campaign = {

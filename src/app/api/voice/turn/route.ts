@@ -1,6 +1,6 @@
 import { db } from "@/server/db";
 import { runTurn } from "@/server/engine";
-import { gather, say, sayAndHangUp } from "@/server/telephony/twiml";
+import { dialTeammate, gather, say, sayAndHangUp } from "@/server/telephony/twiml";
 import { formParams, openingFor, phoneCreds, signaturesRequired, twilioValid, xml } from "@/server/telephony/voice";
 
 /** Twilio fallback: one spoken turn — speech in, reply out, listen again. */
@@ -41,7 +41,7 @@ export async function POST(req: Request) {
   if (!call.conversationId) call.conversationId = out.conversationId;
   const conversation = data.conversations.find((c) => c.id === out.conversationId);
   if (conversation?.outcome?.kind === "transfer" && agent.callConfig.transferNumber) {
-    return xml(`${await say(agent, out.text)}<Dial>${agent.callConfig.transferNumber.replace(/[^\d+]/g, "")}</Dial>`);
+    return xml(`${await say(agent, out.text)}${dialTeammate(call, agent.callConfig.transferNumber.replace(/[^\d+]/g, ""), "twilio")}`);
   }
   return xml(await gather(agent, call, out.text));
 }

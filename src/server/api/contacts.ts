@@ -10,13 +10,13 @@ export const contacts = {
     db()
       .contacts.filter((c) => c.userId === user.id)
       .sort((a, b) => (a.name || a.e164).localeCompare(b.name || b.e164))
-      .map(({ id, name, e164, email, company, notes, tags }) => ({ id, name, e164, email, company, notes, tags })),
+      .map(({ id, name, e164, email, company, notes, tags, dnc }) => ({ id, name, e164, email, company, notes, tags, dnc })),
   ),
 
   columns: query(() => CONTACT_COLUMNS),
 
   save: mutation(
-    (input: { id?: string; name: string; e164: string; email?: string; company?: string; notes?: string; tags?: string }, { user }) => {
+    (input: { id?: string; name: string; e164: string; email?: string; company?: string; notes?: string; tags?: string; dnc?: boolean }, { user }) => {
       const e164 = input.e164.replace(/[^\d+]/g, "");
       if (!/^\+\d{7,15}$/.test(e164)) throw new RpcError("Write the number with its country code, like +14155550114.");
       const data = db();
@@ -32,6 +32,7 @@ export const contacts = {
           company: (input.company ?? "").trim(),
           notes: (input.notes ?? "").trim(),
           tags: (input.tags ?? "").trim(),
+          dnc: input.dnc ?? c.dnc,
         });
         save();
         return { id: c.id };
@@ -45,7 +46,7 @@ export const contacts = {
         company: (input.company ?? "").trim(),
         notes: (input.notes ?? "").trim(),
         tags: (input.tags ?? "").trim(),
-        dnc: false,
+        dnc: input.dnc ?? false,
         isSample: false,
         createdAt: nowIso(),
       };

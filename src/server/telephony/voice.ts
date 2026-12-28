@@ -11,7 +11,7 @@ import { appUrl, getSetting } from "../settings";
 import { systemPrompt } from "../engine";
 import type { Agent, Call, Conversation, PhoneNumber } from "../types";
 import { meter, minutesUsed, planFor } from "../usage";
-import { applyCallStatus, normalizeE164 } from "./calls";
+import { applyCallStatus, markDoNotCall, normalizeE164 } from "./calls";
 
 /* ---------- XML ---------- */
 
@@ -247,10 +247,22 @@ export async function relayTool(callId: string, name: string, args: Record<strin
   if (!agent || !conversation) return { error: "This call is no longer active." };
   if (name === "end_call") {
     if (typeof args.reason === "string" && args.reason) call.disposition = args.reason.slice(0, 40);
+    if (args.reason === "do not call") markDoNotCall(call.userId, call.direction === "inbound" ? call.fromE164 : call.toE164);
     save();
     return { ended: true, hangup: true };
   }
   try {
+    if (name === "transfer_human" || name === "transfer_call") {
+      // Only ever the number the owner set: a caller must not be able to talk the model into dialling another.
+      const to = normalizeE164(agent.callConfig.transferNumber);
+      const valid = /^\+\d{7,15}$/.test(to);
+      const result = await runTool(name, { brief: args.brief, destination: valid ? to : "" }, { agent, conversation });
+      if (!valid) return { transferred: false, note: "No transfer number is set. Take a name and callback number; the team has the brief." };
+      call.transferTo = to;
+      call.disposition = "transferred";
+      save();
+      return { ...result, hangup: true };
+    }
     return await runTool(name, args, { agent, conversation, recentCallerText: said?.slice(-3) });
   } catch (e) {
     return { error: e instanceof Error ? e.message : "That tool failed." };
