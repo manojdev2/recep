@@ -49,3 +49,6 @@ next-env.d.ts
 
 # payment provider keys
 rzp-key_*.csv
+
+# local production checklist
+/production-checklist.*
