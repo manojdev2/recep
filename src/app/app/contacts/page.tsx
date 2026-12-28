@@ -12,12 +12,13 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 
 const COLUMNS = ["Name", "Phone", "Email", "Company", "Notes"];
 
-type Editing = { id?: string; name?: string; e164?: string; email?: string; company?: string; notes?: string; tags?: string };
+type Editing = { id?: string; name?: string; e164?: string; email?: string; company?: string; notes?: string; tags?: string; dnc?: boolean };
 
 function template() {
   return [
@@ -91,7 +92,7 @@ export default function ContactsPage() {
 
   const save = useMutation({
     mutationFn: (c: Editing) =>
-      api.contacts.save({ id: c.id, name: c.name ?? "", e164: c.e164 ?? "", email: c.email, company: c.company, notes: c.notes, tags: c.tags }),
+      api.contacts.save({ id: c.id, name: c.name ?? "", e164: c.e164 ?? "", email: c.email, company: c.company, notes: c.notes, tags: c.tags, dnc: c.dnc }),
     onSuccess: async () => {
       await refresh();
       setEditing(null);
@@ -166,6 +167,7 @@ export default function ContactsPage() {
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{c.name || "—"}</span>
+                    {c.dnc ? <span className="block text-xs text-danger">Do not call</span> : null}
                     {c.tags ? <span className="block truncate text-xs text-subtle">{c.tags}</span> : null}
                   </span>
                   <span className="font-mono text-sm tabular-nums">{c.e164}</span>
@@ -215,6 +217,13 @@ export default function ContactsPage() {
               <label className="grid gap-1.5">
                 <Label>Notes</Label>
                 <Textarea className="min-h-20" value={editing.notes ?? ""} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} />
+              </label>
+              <label className="flex items-center justify-between gap-4 rounded-xl bg-raised px-4 py-3">
+                <span className="text-sm">
+                  Do not call
+                  <span className="block text-xs text-muted">Your receptionists won&apos;t call this number. They can still answer it.</span>
+                </span>
+                <Switch checked={editing.dnc ?? false} onCheckedChange={(v) => setEditing({ ...editing, dnc: v })} />
               </label>
               {editing.id ? <VehicleEditor contactId={editing.id} /> : null}
               <div className="flex justify-between gap-2">

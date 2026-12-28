@@ -160,7 +160,7 @@ export const demoVoice = {
     }
     const session = {
       type: "realtime",
-      model: getSetting("REALTIME_MODEL") || "gpt-realtime",
+      model: getSetting("REALTIME_MODEL") || "gpt-realtime-2.1",
       instructions: `${DEMO_AGENT.systemPrompt}\n\n${DEMO_AGENT.guardrails}\n\nWhat you know:\n${demoKnowledge()
         .map((k) => `### ${k.title}\n${k.content}`)
         .join("\n\n")}`,

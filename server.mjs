@@ -16,6 +16,8 @@ const { default: next } = await import("next");
 process.env.VOICE_RELAY_SECRET ||= randomBytes(24).toString("base64url");
 const SECRET = process.env.VOICE_RELAY_SECRET;
 const SELF = `http://127.0.0.1:${port}`;
+// REALTIME_WS_BASE exists so the automated checks can point at a local stand-in for OpenAI.
+const REALTIME = (process.env.REALTIME_WS_BASE || "wss://api.openai.com/v1/realtime").replace(/\/$/, "");
 
 const app = next({ dev, hostname: host, port });
 const handle = app.getRequestHandler();
@@ -41,9 +43,20 @@ function relay(carrier, url) {
   let limit = null;
   const transcript = [];
   const pending = [];
+  let playingUntil = 0; // when the audio already sent to the carrier will have been heard
+  let responding = false;
+  let spoke = false; // the current (or latest) response had audio
+  let nextResponse = null; // asked for while another response was still running
+  let ending = false; // the model called end_call
+  let transferring = false; // …because a teammate is taking over
+  let askedGoodbye = false;
+  let hangup = null;
+  let hangupLimit = null;
 
   const toCarrier = (payload) => {
     if (carrier.readyState !== WebSocket.OPEN || !streamId) return;
+    // μ-law at 8 kHz is 8 bytes per millisecond, and arrives faster than it plays.
+    playingUntil = Math.max(playingUntil, Date.now()) + Buffer.byteLength(payload, "base64") / 8;
     carrier.send(
       JSON.stringify(
         provider === "plivo"
@@ -60,11 +73,43 @@ function relay(carrier, url) {
     if (openai?.readyState === WebSocket.OPEN) openai.send(JSON.stringify(msg));
     else pending.push(msg);
   };
+  // OpenAI refuses a second response while one is running, so hold it until that one is done.
+  const askModel = (response) => {
+    const msg = { type: "response.create", ...(response ? { response } : {}) };
+    if (responding) nextResponse = msg;
+    else {
+      responding = true;
+      toModel(msg);
+    }
+  };
+  /** After end_call: make sure a goodbye was said and heard, then hang up. */
+  const hangUpWhenHeard = () => {
+    if (!ending || responding || hangup) return;
+    if (!spoke && !askedGoodbye) {
+      askedGoodbye = true;
+      askModel({
+        instructions: transferring ? "Say briefly that you are putting them through to a teammate now." : "Say a short, polite goodbye. Do not ask anything.",
+        tool_choice: "none",
+      });
+      return;
+    }
+    hangup = setTimeout(() => finish(), Math.max(0, playingUntil - Date.now()) + 700);
+  };
+  /** The other person spoke over the goodbye: carry on with the call. */
+  const keepTalking = () => {
+    ending = false;
+    askedGoodbye = false;
+    clearTimeout(hangup);
+    clearTimeout(hangupLimit);
+    hangup = null;
+  };
 
   async function finish() {
     if (ended) return;
     ended = true;
     clearTimeout(limit);
+    clearTimeout(hangup);
+    clearTimeout(hangupLimit);
     try {
       openai?.close();
     } catch {}
@@ -86,7 +131,7 @@ function relay(carrier, url) {
     }
     started = Date.now();
     limit = setTimeout(() => finish(), session.maxSeconds * 1000);
-    openai = new WebSocket(`wss://api.openai.com/v1/realtime?model=${encodeURIComponent(session.model)}`, {
+    openai = new WebSocket(`${REALTIME}?model=${encodeURIComponent(session.model)}`, {
       headers: { authorization: `Bearer ${session.apiKey}` },
     });
     openai.on("open", () => {
@@ -110,16 +155,11 @@ function relay(carrier, url) {
         }),
       );
       for (const m of pending.splice(0)) openai.send(JSON.stringify(m));
-      openai.send(
-        JSON.stringify({
-          type: "response.create",
-          response: {
-            instructions: session.greeting
-              ? `Greet the caller by saying exactly: "${session.greeting.replace(/"/g, "'")}"`
-              : "Greet the caller briefly and ask how you can help.",
-          },
-        }),
-      );
+      askModel({
+        instructions: session.greeting
+          ? `Greet the caller by saying exactly: "${session.greeting.replace(/"/g, "'")}"`
+          : "Greet the caller briefly and ask how you can help.",
+      });
     });
     openai.on("message", async (raw) => {
       let ev;
@@ -129,12 +169,28 @@ function relay(carrier, url) {
         return;
       }
       switch (ev.type) {
+        case "response.created":
+          responding = true;
+          spoke = false;
+          break;
+        case "response.done": {
+          responding = false;
+          const next = nextResponse;
+          nextResponse = null;
+          if (next) askModel(next.response);
+          else hangUpWhenHeard();
+          break;
+        }
         case "response.output_audio.delta":
+          spoke = true;
           toCarrier(ev.delta);
           break;
         case "input_audio_buffer.speech_started":
           // Barge-in: stop what is playing and let the caller talk.
           clearCarrier();
+          playingUntil = 0;
+          nextResponse = null; // the model answers what they say next, tool results included
+          if (!transferring) keepTalking(); // "OK, thanks" doesn't call off a transfer
           toModel({ type: "response.cancel" });
           break;
         case "conversation.item.input_audio_transcription.completed":
@@ -151,11 +207,16 @@ function relay(carrier, url) {
           const said = transcript.filter((t) => t.role === "user").map((t) => t.content);
           const output = await internal("/api/voice/tool", { call: callId, name: ev.name, args, said }).catch((e) => ({ error: e.message }));
           toModel({ type: "conversation.item.create", item: { type: "function_call_output", call_id: ev.call_id, output: JSON.stringify(output) } });
-          toModel({ type: "response.create" });
-          if (["end_call", "transfer_human", "transfer_call"].includes(ev.name) && output?.hangup) setTimeout(() => finish(), 4000);
+          if (output?.hangup) {
+            ending = true;
+            transferring = Boolean(output.transferred);
+            hangupLimit = setTimeout(() => finish(), 20_000);
+            hangUpWhenHeard();
+          } else askModel();
           break;
         }
         case "error":
+          if (!/active response/i.test(ev.error?.message ?? "")) responding = false;
           if (!/no active response|already has an active response|buffer.*empty/i.test(ev.error?.message ?? "")) {
             console.error("[relay] openai", ev.error?.message);
           }

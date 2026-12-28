@@ -1,6 +1,6 @@
 import { db } from "@/server/db";
 import { connectCall, sayAndHangUp } from "@/server/telephony/twiml";
-import { answerOutbound, formParams, phoneCreds, signaturesRequired, twilioValid } from "@/server/telephony/voice";
+import { answerOutbound, formParams, openingFor, phoneCreds, signaturesRequired, twilioValid } from "@/server/telephony/voice";
 
 /** Twilio: the person we called picked up. */
 export async function POST(req: Request) {
@@ -15,5 +15,5 @@ export async function POST(req: Request) {
     const vm = agent.callConfig.outboundVoicemail === "hangup" ? "" : agent.callConfig.voicemailMessage;
     return sayAndHangUp(vm);
   }
-  return connectCall(agent, call, agent.callConfig.outboundFirstMessage || agent.greeting || `Hi, this is ${agent.name}.`);
+  return connectCall(agent, call, openingFor(agent, call));
 }

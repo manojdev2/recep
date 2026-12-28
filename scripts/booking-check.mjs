@@ -83,7 +83,8 @@ agentId = x.result?.id;
 ok("setup: salon receptionist", agentId, JSON.stringify(x).slice(0, 200));
 x = await owner.call("hours", "setTimeZone", { timeZone: ZONE });
 ok("setup: time zone New York", !x.error, x.error);
-const windows = [1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, startMin: 9 * 60, endMin: 17 * 60 }));
+// The salon script says closed Sunday and Monday; opening then would make the model refuse real times.
+const windows = [2, 3, 4, 5, 6].map((weekday) => ({ weekday, startMin: 9 * 60, endMin: 17 * 60 }));
 x = await owner.call("hours", "save", { agentId, windows, slotMinutes: 30, horizonDays: 14 });
 ok("setup: opening hours", !x.error, x.error);
 x = await owner.call("agents", "get", agentId);
